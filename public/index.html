@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Teacher Pro Dashboard</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.23/jspdf.plugin.autotable.min.js"></script>
+    <style>
+        :root { --primary: #4f46e5; --danger: #ef4444; --success: #10b981; --bg: #f8fafc; }
+        body { font-family: 'Inter', sans-serif; margin: 0; display: flex; height: 100vh; background: var(--bg); overflow: hidden; }
+        .sidebar { width: 320px; background: white; border-right: 1px solid #e2e8f0; padding: 20px; display: flex; flex-direction: column; gap: 15px; overflow-y: auto; }
+        .card { background: white; border-radius: 12px; padding: 15px; border: 1px solid #e2e8f0; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
+        h3 { margin: 0 0 10px 0; font-size: 12px; color: #94a3b8; text-transform: uppercase; }
+        input { width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #e2e8f0; border-radius: 6px; box-sizing: border-box; }
+        .btn { width: 100%; padding: 12px; border-radius: 8px; border: none; font-weight: bold; cursor: pointer; transition: 0.2s; margin-bottom: 5px; }
+        .btn-primary { background: var(--primary); color: white; }
+        .btn-success { background: var(--success); color: white; }
+        .btn-danger { background: var(--danger); color: white; }
+        .btn-outline { background: transparent; border: 1px solid #e2e8f0; color: #64748b; }
+        .viewport { flex: 1; position: relative; }
+        .view { position: absolute; inset: 0; display: none; padding: 30px; }
+        .view.active { display: flex; }
+        #scannerView { background: white; flex-direction: row; gap: 30px; }
+        .qr-area { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+        #qrcode { padding: 25px; border: 15px solid #f1f5f9; border-radius: 30px; }
+        .t-wrap { width: 450px; height: 10px; background: #eee; border-radius: 5px; margin: 20px 0 5px; overflow: hidden; }
+        #tBar { height: 100%; width: 100%; background: var(--primary); transition: width 1s linear; }
+        .feed-area { width: 350px; background: #f8fafc; border-radius: 16px; border: 1px solid #e2e8f0; display: flex; flex-direction: column; }
+        .feed-list { flex: 1; overflow-y: auto; padding: 15px; }
+        .feed-item { background: white; padding: 12px; border-radius: 10px; border-left: 5px solid var(--success); margin-bottom: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.03); }
+        #tableView { flex-direction: column; overflow-y: auto; }
+        table { width: 100%; border-collapse: collapse; background: white; border-radius: 10px; overflow: hidden; }
+        th { background: #f8fafc; padding: 12px; text-align: left; }
+        td { padding: 12px; border-top: 1px solid #f1f5f9; }
+    </style>
+</head>
+<body>
+    <audio id="notif" src="https://assets.mixkit.co/active_storage/sfx/2571/2571-preview.mp3"></audio>
+    <div class="sidebar">
+        <h2 style="color: var(--primary); margin:0;">ProPanel</h2>
+        <div id="setupBox" class="card">
+            <h3>New Session</h3>
+            <input type="text" id="sName" placeholder="Session Title">
+            <input type="number" id="sTime" value="20" placeholder="Interval (s)">
+            <button class="btn btn-primary" onclick="start()">Launch</button>
+        </div>
+        <div id="activeBox" class="card" style="display:none;">
+            <p id="curSess" style="font-weight:bold;"></p>
+            <button class="btn btn-danger" onclick="stop()">End Session</button>
+        </div>
+        <div class="card">
+            <h3>Register Student</h3>
+            <input type="text" id="regN" placeholder="Full Name">
+            <input type="text" id="regR" placeholder="Roll No">
+            <button class="btn btn-success" onclick="register()">Add Student</button>
+        </div>
+        <button class="btn btn-outline" onclick="show('tableView')">View Database</button>
+        <button class="btn btn-outline" id="toQr" style="display:none;" onclick="show('scannerView')">Show QR</button>
+        <button class="btn btn-success" style="margin-top:auto;" onclick="pdf()">Export Report</button>
+    </div>
+    <div class="viewport">
+        <div id="scannerView" class="view">
+            <div class="qr-area">
+                <div id="qrcode"></div>
+                <div class="t-wrap"><div id="tBar"></div></div>
+                <h1 id="qrTitle" style="font-size: 3.5rem; margin:10px 0;">--</h1>
+                <p id="tTxt">Waiting...</p>
+            </div>
+            <div class="feed-area">
+                <div style="padding:15px; font-weight:bold; border-bottom:1px solid #eee;">Live Feed</div>
+                <div id="feedList" class="feed-list"></div>
+            </div>
+        </div>
+        <div id="tableView" class="view">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
+                <h2>Attendance Logs</h2>
+                <select id="filt" onchange="render()" style="padding:10px; border-radius:5px; border:1px solid #ddd;"></select>
+            </div>
+            <table><thead><tr id="th"></tr></thead><tbody id="tb"></tbody></table>
+        </div>
+    </div>
+    <script>
+        const socket = io();
+        let state = { students: [], totalSessions: 0, allSessions: [] };
+        let activeID = "";
+        async function init() {
+            const res = await fetch('/api/dashboard');
+            state = await res.json();
+            if(state.activeSession) {
+                activeID = state.activeSession;
+                document.getElementById('setupBox').style.display = 'none';
+                document.getElementById('activeBox').style.display = 'block';
+                document.getElementById('curSess').innerText = activeID;
+                document.getElementById('qrTitle').innerText = activeID;
+                show('scannerView');
+                socket.emit('request-qr');
+            } else { show('tableView'); }
+            const f = document.getElementById('filt');
+            const currentVal = f.value;
+            f.innerHTML = '<option value="all">Summary</option>' + state.allSessions.map(s=>`<option value="${s}">${s}</option>`).join('');
+            f.value = currentVal || 'all';
+            render();
+        }
+        function show(id) {
+            document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+            document.getElementById('toQr').style.display = (id === 'tableView' && activeID) ? 'block' : 'none';
+        }
+        function start() {
+            const n = document.getElementById('sName').value;
+            const t = document.getElementById('sTime').value;
+            if(!n) return alert("Required");
+            socket.emit('generate-qr', { sessionID: n, interval: parseInt(t) });
+            setTimeout(()=>window.location.reload(), 600);
+        }
+        function stop() { socket.emit('stop-qr'); setTimeout(()=>window.location.reload(), 600); }
+        async function register() {
+            const name = document.getElementById('regN').value;
+            const roll = document.getElementById('regR').value;
+            if(!name || !roll) return alert("Fields missing");
+            await fetch('/api/students', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({name, rollNo:roll}) });
+            alert("Registered"); init();
+        }
+        socket.on('new-qr', d => {
+            const q = document.getElementById("qrcode"); q.innerHTML = "";
+            new QRCode(q, { text: `${window.location.origin}/student.html?token=${d.token}&session=${encodeURIComponent(d.sessionID)}`, width: 450, height: 450 });
+            document.getElementById('qrTitle').innerText = d.sessionID;
+        });
+        socket.on('timer-tick', d => {
+            document.getElementById('tTxt').innerText = `QR refreshes in: ${d.timeLeft}s`;
+            document.getElementById('tBar').style.width = (d.timeLeft / d.maxTime) * 100 + "%";
+            document.getElementById('tBar').style.background = d.timeLeft < 5 ? 'var(--danger)' : 'var(--primary)';
+        });
+        socket.on('live-checkin', s => {
+            document.getElementById('notif').play();
+            const item = document.createElement('div');
+            item.className = 'feed-item';
+            item.innerHTML = `<strong>${s.name}</strong><br><small>${s.rollNo} • ${s.time}</small>`;
+            document.getElementById('feedList').prepend(item);
+        });
+        function render() {
+            const f = document.getElementById('filt').value;
+            const tb = document.getElementById('tb'), th = document.getElementById('th');
+            if(f==='all') {
+                th.innerHTML = `<th>Roll No</th><th>Name</th><th>Count</th><th>%</th>`;
+                tb.innerHTML = state.students.map(s=>`<tr><td>${s.rollNo}</td><td>${s.name}</td><td>${s.attendance.length}/${state.totalSessions}</td><td>${((s.attendance.length/(state.totalSessions||1))*100).toFixed(1)}%</td></tr>`).join('');
+            } else {
+                th.innerHTML = `<th>Roll No</th><th>Name</th><th>Status</th>`;
+                tb.innerHTML = state.students.map(s=>`<tr><td>${s.rollNo}</td><td>${s.name}</td><td>${s.attendance.includes(f)?'✅ Present':'❌ Absent'}</td></tr>`).join('');
+            }
+        }
+        function pdf() {
+            const { jsPDF } = window.jspdf; const doc = new jsPDF(); const f = document.getElementById('filt').value;
+            doc.text(`Attendance Report: ${f}`, 14, 15);
+            const rows = state.students.map(s=> f==='all' ? [s.rollNo, s.name, s.attendance.length, `${((s.attendance.length/(state.totalSessions||1))*100).toFixed(1)}%`] : [s.rollNo, s.name, s.attendance.includes(f)?'Present':'Absent']);
+            doc.autoTable({ head:[f==='all'?['Roll','Name','Count','%']:['Roll','Name','Status']], body:rows, startY:20 });
+            doc.save(`Attendance_${f}.pdf`);
+        }
+        window.onload = init;
+        socket.on('update-list', init);
+    </script>
+</body>
+</html>

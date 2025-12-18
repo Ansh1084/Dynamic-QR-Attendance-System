@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Student Portal | Check-in</title>
+    <style>
+        :root { --primary: #4f46e5; --success: #10b981; --bg: #f1f5f9; }
+        body { font-family: sans-serif; background: var(--bg); margin: 0; display: flex; flex-direction: column; align-items: center; padding: 20px; }
+        .card { background: white; padding: 25px; border-radius: 15px; width: 100%; max-width: 400px; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1); text-align: center; }
+        input { width: 100%; padding: 12px; margin: 15px 0; border: 1px solid #ddd; border-radius: 8px; font-size: 16px; text-align: center; text-transform: uppercase; }
+        .btn { width: 100%; padding: 12px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; margin-bottom: 10px; transition: 0.2s; }
+        .btn-mark { background: var(--primary); color: white; }
+        .btn-history { background: transparent; border: 1px solid var(--primary); color: var(--primary); }
+        
+        #stats { display: none; margin-top: 20px; text-align: left; border-top: 1px solid #eee; padding-top: 20px; }
+        .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 15px; }
+        .stat-box { background: #f8fafc; padding: 10px; border-radius: 8px; text-align: center; }
+        .pct { font-size: 24px; font-weight: bold; color: var(--primary); }
+        .history-list { max-height: 150px; overflow-y: auto; font-size: 14px; color: #64748b; }
+        .history-item { padding: 5px 0; border-bottom: 1px solid #f1f5f9; }
+    </style>
+</head>
+<body>
+
+    <div class="card">
+        <h2 id="sessName" style="margin-top:0; color:var(--primary)">Attendance</h2>
+        <p id="statusMsg" style="font-weight: bold;"></p>
+
+        <input type="text" id="rollNo" placeholder="Enter Roll Number (e.g. 21CS01)">
+        
+        <button class="btn btn-mark" id="markBtn" onclick="markAttendance()">Confirm Attendance</button>
+        <button class="btn btn-history" onclick="fetchHistory()">View My History & %</button>
+
+        <div id="stats">
+            <h3 id="studentName" style="margin: 0 0 10px 0;">Student Name</h3>
+            <div class="stat-grid">
+                <div class="stat-box">
+                    <div class="pct" id="statPct">0%</div>
+                    <div style="font-size:11px">Attendance</div>
+                </div>
+                <div class="stat-box">
+                    <div class="pct" id="statCount">0/0</div>
+                    <div style="font-size:11px">Lectures</div>
+                </div>
+            </div>
+            <strong>Attended Lectures:</strong>
+            <div class="history-list" id="historyList"></div>
+        </div>
+    </div>
+
+    <script>
+        const params = new URLSearchParams(window.location.search);
+        const sessionID = params.get('session');
+        const token = params.get('token');
+
+        if(sessionID) document.getElementById('sessName').innerText = sessionID;
+
+        async function markAttendance() {
+            const roll = document.getElementById('rollNo').value;
+            const msg = document.getElementById('statusMsg');
+            const btn = document.getElementById('markBtn');
+            
+            if(!roll) return alert("Please enter your Roll Number");
+            
+            btn.disabled = true;
+            btn.innerText = "Checking...";
+
+            try {
+                const res = await fetch('/api/mark', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ rollNo: roll, token, sessionID })
+                });
+                const data = await res.json();
+
+                if(data.success) {
+                    msg.innerText = "✅ Attendance Marked!";
+                    msg.style.color = "var(--success)";
+                    fetchHistory(); // Automatically refresh stats
+                } else {
+                    msg.innerText = "❌ " + data.error;
+                    msg.style.color = "red";
+                }
+            } catch (e) {
+                msg.innerText = "❌ Connection Error";
+            } finally {
+                btn.disabled = false;
+                btn.innerText = "Confirm Attendance";
+            }
+        }
+
+        async function fetchHistory() {
+            const roll = document.getElementById('rollNo').value;
+            if(!roll) return alert("Enter Roll Number first");
+
+            try {
+                const res = await fetch(`/api/history/${roll}`);
+                const data = await res.json();
+                console.log(data);
+
+                if(res.ok) {
+                    document.getElementById('stats').style.display = 'block';
+                    document.getElementById('studentName').innerText = data.name;
+                    document.getElementById('statPct').innerText = data.percentage + "%";
+                    document.getElementById('statCount').innerText = `${data.attendance.length}/${data.totalSessions}`;
+                    
+                    const list = document.getElementById('historyList');
+                    list.innerHTML = data.attendance.length > 0 
+                        ? data.attendance.map(s => `<div class="history-item">✔️ ${s}</div>`).reverse().join('')
+                        : "No lectures attended yet.";
+                } else {
+                    alert(data.error);
+                }
+            } catch (e) {
+                alert("Could not load history");
+            }
+        }
+    </script>
+</body>
+</html>

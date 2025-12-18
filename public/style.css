@@ -1,0 +1,11 @@
+body { font-family: sans-serif; background: #f4f4f9; padding: 20px; }
+.container { max-width: 1000px; margin: auto; }
+.panel { display: flex; gap: 20px; background: white; padding: 20px; border-radius: 8px; }
+#qrcode { margin-top: 20px; border: 5px solid #fff; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
+table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+th, td { border: 1px solid #ddd; padding: 10px; text-align: left; }
+.green { color: green; font-weight: bold; }
+.red { color: red; font-weight: bold; }
+.student-card { max-width: 400px; margin: 100px auto; background: white; padding: 30px; border-radius: 10px; text-align: center; }
+input { padding: 8px; margin: 5px; }
+button { padding: 8px 15px; background: #007bff; color: white; border: none; cursor: pointer; }
